@@ -5,6 +5,11 @@
 APK installer unpacks them next to the app's native libraries (Android 10 and later only runs programs
 that came with the APK, so the app cannot download them at run time: FetchJet's build puts them in the APK).
 
+Since build 2 the FFmpeg libraries are built once as shared libraries (`libavcodec.so`, `libavformat.so`...,
+list in `config.sh`) and both programs use them, instead of each program carrying its own copy. On
+Android FFmpeg names them without a version number, so the APK can hold them; `build.sh` fails if a
+library asks for a name the APK cannot hold. FetchJet's `fetchFfmpeg` task copies every `lib*.so` of the zip.
+
 Only the parts FetchJet uses are built (`config.sh`), plus the network protocols (`http`, `https`, `tls`
 through Mbed TLS, `hls`) so yt-dlp's "only the clip" download can read a part of a video from the site.
 

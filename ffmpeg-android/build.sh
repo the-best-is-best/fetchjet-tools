@@ -42,31 +42,34 @@ for ABI in $ABIS; do
   export CC="$ROOT/bin/cc-$ABI" AR=$TC/bin/llvm-ar RANLIB=$TC/bin/llvm-ranlib STRIP=$TC/bin/llvm-strip
   cd "$W"
   tar xzf "$ROOT/src/lame-$LAME.tar.gz"; tar xzf "$ROOT/src/opus-$OPUS.tar.gz"; tar xjf "$ROOT/src/mbedtls-$MBEDTLS.tar.bz2"
-  (cd lame-$LAME && ./configure --host=$HOST --prefix=$PREFIX --disable-shared --enable-static --disable-frontend --disable-decoder --disable-gtktest > "$W/lame.log" 2>&1 && make -j"$JOBS" >> "$W/lame.log" 2>&1 && make install >> "$W/lame.log" 2>&1) || { tail -30 "$W/lame.log"; exit 1; }
-  (cd opus-$OPUS && ./configure --host=$HOST --prefix=$PREFIX --disable-shared --enable-static --disable-doc --disable-extra-programs > "$W/opus.log" 2>&1 && make -j"$JOBS" >> "$W/opus.log" 2>&1 && make install >> "$W/opus.log" 2>&1) || { tail -30 "$W/opus.log"; exit 1; }
+  (cd lame-$LAME && ./configure --host=$HOST --prefix=$PREFIX --disable-shared --enable-static --with-pic --disable-frontend --disable-decoder --disable-gtktest > "$W/lame.log" 2>&1 && make -j"$JOBS" >> "$W/lame.log" 2>&1 && make install >> "$W/lame.log" 2>&1) || { tail -30 "$W/lame.log"; exit 1; }
+  (cd opus-$OPUS && ./configure --host=$HOST --prefix=$PREFIX --disable-shared --enable-static --with-pic --disable-doc --disable-extra-programs > "$W/opus.log" 2>&1 && make -j"$JOBS" >> "$W/opus.log" 2>&1 && make install >> "$W/opus.log" 2>&1) || { tail -30 "$W/opus.log"; exit 1; }
   (cmake -S mbedtls-$MBEDTLS -B mbedtls-build -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
      -DANDROID_ABI=$ABI -DANDROID_PLATFORM=24 -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX="$PREFIX" \
      -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DUSE_SHARED_MBEDTLS_LIBRARY=OFF -DUSE_STATIC_MBEDTLS_LIBRARY=ON \
-     -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" > "$W/mbedtls.log" 2>&1 \
+     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" > "$W/mbedtls.log" 2>&1 \
    && cmake --build mbedtls-build -j"$JOBS" >> "$W/mbedtls.log" 2>&1 && cmake --install mbedtls-build >> "$W/mbedtls.log" 2>&1) || { tail -30 "$W/mbedtls.log"; exit 1; }
   tar xJf "$ROOT/src/ffmpeg-$FFMPEG.tar.xz"
   export FFPREFIX=$PREFIX
   configure() {
-    ../ffmpeg-$FFMPEG/configure --prefix="$ROOT/ffout/$ABI" --target-os=android --arch=$ARCH       --enable-cross-compile --cc="$CC" --host-cc=${HOST_CC:-cc} --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" --nm="$TC/bin/llvm-nm"       --disable-everything --disable-doc --disable-shared --enable-static --disable-autodetect --enable-zlib       --disable-avdevice --disable-debug --enable-small --enable-pic $EXTRA       --disable-ffplay --enable-libmp3lame --enable-libopus       --pkg-config="$ROOT/bin/pkg-config"       --extra-cflags="-I$PREFIX/include -Os -ffunction-sections -fdata-sections"       --extra-ldexeflags="-pie -Wl,--export-dynamic-symbol=main"       --extra-ldflags="-L$PREFIX/lib -Wl,--gc-sections -Wl,-z,max-page-size=16384"       --enable-demuxer=$DEMUX --enable-muxer=$MUX --enable-decoder=$DEC --enable-encoder=$ENC       --enable-parser=$PARS --enable-bsf=$BSF --enable-filter=$FILT "$@" > "$W/configure-$(basename "$PWD").log" 2>&1       || { tail -40 "$W/configure-$(basename "$PWD").log"; tail -60 ffbuild/config.log 2>/dev/null; exit 1; }
+    ../ffmpeg-$FFMPEG/configure --prefix="$ROOT/ffout/$ABI" --target-os=android --arch=$ARCH       --enable-cross-compile --cc="$CC" --host-cc=${HOST_CC:-cc} --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" --nm="$TC/bin/llvm-nm"       --disable-everything --disable-doc --enable-shared --disable-static --disable-autodetect --enable-zlib       --disable-avdevice --disable-debug --enable-small --enable-pic $EXTRA       --disable-ffplay --enable-libmp3lame --enable-libopus       --pkg-config="$ROOT/bin/pkg-config"       --extra-cflags="-I$PREFIX/include -Os -ffunction-sections -fdata-sections"       --extra-ldexeflags="-pie -Wl,--export-dynamic-symbol=main"       --extra-ldflags="-L$PREFIX/lib -Wl,--gc-sections -Wl,-z,max-page-size=16384"       --enable-demuxer=$DEMUX --enable-muxer=$MUX --enable-decoder=$DEC --enable-encoder=$ENC       --enable-parser=$PARS --enable-bsf=$BSF --enable-filter=$FILT "$@" > "$W/configure-$(basename "$PWD").log" 2>&1       || { tail -40 "$W/configure-$(basename "$PWD").log"; tail -60 ffbuild/config.log 2>/dev/null; exit 1; }
   }
+  # one build: ffmpeg and ffprobe share one copy of the libav* libraries (libavcodec.so ...);
   # ffmpeg reads parts of videos from the site (yt-dlp's "only the clip"): network + TLS
   mkdir ffb; cd ffb
-  configure --enable-ffmpeg --disable-ffprobe --enable-network --enable-version3 --enable-mbedtls --enable-protocol=$PROT
+  configure --enable-ffmpeg --enable-ffprobe --enable-network --enable-version3 --enable-mbedtls --enable-protocol=$PROT
   grep -q '^CONFIG_HTTPS_PROTOCOL=yes' ffbuild/config.mak || { echo "https protocol not enabled"; exit 1; }
-  make -j"$JOBS" ffmpeg > "$W/make-ffmpeg.log" 2>&1 || { tail -40 "$W/make-ffmpeg.log"; exit 1; }
-  # ffprobe only reads local files: no network, so it stays small
-  cd ..; mkdir ffp; cd ffp
-  configure --disable-ffmpeg --enable-ffprobe --disable-network --enable-protocol=$LOCALPROT
-  make -j"$JOBS" ffprobe > "$W/make-ffprobe.log" 2>&1 || { tail -40 "$W/make-ffprobe.log"; exit 1; }
+  make -j"$JOBS" ffmpeg ffprobe > "$W/make-ffmpeg.log" 2>&1 || { tail -40 "$W/make-ffmpeg.log"; exit 1; }
   cd ..
   mkdir -p "$OUT/$ABI"
-  cp ffb/ffmpeg "$OUT/$ABI/libffmpeg.so"; cp ffp/ffprobe "$OUT/$ABI/libffprobe.so"
-  "$STRIP" "$OUT/$ABI/libffmpeg.so" "$OUT/$ABI/libffprobe.so"
+  cp ffb/ffmpeg "$OUT/$ABI/libffmpeg.so"; cp ffb/ffprobe "$OUT/$ABI/libffprobe.so"
+  for L in $SHARED_LIBS; do cp -L "ffb/$L/$L.so" "$OUT/$ABI/$L.so"; done
+  "$STRIP" "$OUT/$ABI"/*.so
+  # the APK holds only lib*.so files: every library must be asked for by that exact name
+  for F in "$OUT/$ABI"/*.so; do
+    BAD=$("$TC/bin/llvm-readelf" -d "$F" | grep -E '\((NEEDED|SONAME)\)' | grep -oE '\[[^]]+\]' | tr -d '[]' | grep -vE '^lib[a-z0-9_]+\.so$' || true)
+    [ -z "$BAD" ] || { echo "$F: library names the APK cannot hold: $BAD"; exit 1; }
+  done
   ls -l "$OUT/$ABI"
 done
 NAME=ffmpeg-android-$FFMPEG.zip
