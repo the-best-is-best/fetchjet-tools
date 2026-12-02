@@ -22,3 +22,10 @@ Every source archive is checked against `sources.sha256` before it is unpacked. 
 
 Release tag `ffmpeg-android-<ffmpeg version>-<build>` (workflow `ffmpeg-android.yml`). After publishing,
 put the tag and the sha256 in FetchJet's `tools-pins/ffmpeg-android.txt`.
+
+Before a build is pinned, run every kind of ffmpeg / ffprobe command FetchJet and yt-dlp use on a phone over
+adb (the test media is made by a full ffmpeg on the computer):
+
+```
+HOST_FFMPEG=<full ffmpeg> ffmpeg-android/check-device.sh dist/ffmpeg-android-<version>.zip arm64-v8a
+```
