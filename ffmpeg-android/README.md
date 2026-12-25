@@ -10,14 +10,13 @@ list in `config.sh`) and both programs use them, instead of each program carryin
 Android FFmpeg names them without a version number, so the APK can hold them; `build.sh` fails if a
 library asks for a name the APK cannot hold. FetchJet's `fetchFfmpeg` task copies every `lib*.so` of the zip.
 
-Only the parts FetchJet uses are built (`config.sh`), plus the network protocols (`http`, `https`, `tls`
-through Mbed TLS, `hls`) so yt-dlp's "only the clip" download can read a part of a video from the site.
+The build enables compatible native codecs, formats, parsers and filters, with required components listed in `config.sh`. External codecs are explicitly selected, hardware acceleration and device support are disabled, and network protocols remain restricted to the allowlist (`http`, `https`, `tls` through Mbed TLS, `hls`, and the required local/stream transports). This avoids feature-specific failures from missing native components while keeping the existing LGPL configuration.
 
 ```
 ANDROID_NDK_ROOT=<ndk 28.2.13676358> ffmpeg-android/build.sh dist
 ```
 
-Clip start validation requires the rawvideo encoder, framehash muxer and a software AV1 decoder (dav1d). The build checks these for every ABI.
+Clip validation requires the rawvideo and wrapped_avframe encoders, framehash/framecrc/framemd5 muxers, PCM audio and a software AV1 decoder (dav1d). The build checks these, plus the MPEG-4 fallback encoder, for every ABI.
 The separate `check-clip-boundary.py` runs the packaged binary on an Android device against synthetic H.264 and AV1 fixtures.
 
 Every source archive is checked against `sources.sha256` before it is unpacked. The result is

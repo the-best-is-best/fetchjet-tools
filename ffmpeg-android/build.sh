@@ -79,7 +79,7 @@ EOF
   tar xJf "$ROOT/src/ffmpeg-$FFMPEG.tar.xz"
   export FFPREFIX=$PREFIX
   configure() {
-    ../ffmpeg-$FFMPEG/configure --prefix="$ROOT/ffout/$ABI" --target-os=android --arch=$ARCH       --enable-cross-compile --cc="$CC" --host-cc=${HOST_CC:-cc} --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" --nm="$TC/bin/llvm-nm"       --disable-everything --disable-doc --enable-shared --disable-static --disable-autodetect --enable-zlib       --disable-avdevice --disable-debug --enable-small --enable-pic $EXTRA       --disable-ffplay --enable-libmp3lame --enable-libopus --enable-libdav1d       --pkg-config="$ROOT/bin/pkg-config"       --extra-cflags="-I$PREFIX/include -Os -ffunction-sections -fdata-sections"       --extra-ldexeflags="-pie -Wl,--export-dynamic-symbol=main"       --extra-ldflags="-L$PREFIX/lib -Wl,--gc-sections -Wl,-z,max-page-size=16384"       --enable-demuxer=$DEMUX --enable-muxer=$MUX --enable-decoder=$DEC --enable-encoder=$ENC       --enable-parser=$PARS --enable-bsf=$BSF --enable-filter=$FILT "$@" > "$W/configure-$(basename "$PWD").log" 2>&1       || { tail -40 "$W/configure-$(basename "$PWD").log"; tail -60 ffbuild/config.log 2>/dev/null; exit 1; }
+    ../ffmpeg-$FFMPEG/configure --prefix="$ROOT/ffout/$ABI" --target-os=android --arch=$ARCH       --enable-cross-compile --cc="$CC" --host-cc=${HOST_CC:-cc} --ar="$AR" --ranlib="$RANLIB" --strip="$STRIP" --nm="$TC/bin/llvm-nm"       --disable-doc --enable-shared --disable-static --disable-autodetect --enable-zlib --disable-hwaccels --disable-protocols       --disable-avdevice --disable-debug --enable-small --enable-pic $EXTRA       --disable-ffplay --enable-libmp3lame --enable-libopus --enable-libdav1d       --pkg-config="$ROOT/bin/pkg-config"       --extra-cflags="-I$PREFIX/include -Os -ffunction-sections -fdata-sections"       --extra-ldexeflags="-pie -Wl,--export-dynamic-symbol=main"       --extra-ldflags="-L$PREFIX/lib -Wl,--gc-sections -Wl,-z,max-page-size=16384"       --enable-demuxer=$DEMUX --enable-muxer=$MUX --enable-decoder=$DEC --enable-encoder=$ENC       --enable-parser=$PARS --enable-bsf=$BSF --enable-filter=$FILT "$@" > "$W/configure-$(basename "$PWD").log" 2>&1       || { tail -40 "$W/configure-$(basename "$PWD").log"; tail -60 ffbuild/config.log 2>/dev/null; exit 1; }
   }
   # one build: ffmpeg and ffprobe share one copy of the libav* libraries (libavcodec.so ...);
   # ffmpeg reads parts of videos from the site (yt-dlp's "only the clip"): network + TLS
@@ -87,7 +87,7 @@ EOF
   configure --enable-ffmpeg --enable-ffprobe --enable-network --enable-version3 --enable-mbedtls --enable-protocol=$PROT
   grep -q '^CONFIG_HTTPS_PROTOCOL=yes' ffbuild/config.mak || { echo "https protocol not enabled"; exit 1; }
   # Prevent a package that cannot execute FetchJet's boundary verifier from being published.
-  for REQUIRE in FRAMEHASH_MUXER RAWVIDEO_ENCODER LIBDAV1D_DECODER; do
+  for REQUIRE in FRAMEHASH_MUXER FRAMECRC_MUXER FRAMEMD5_MUXER RAWVIDEO_ENCODER WRAPPED_AVFRAME_ENCODER MPEG4_ENCODER LIBDAV1D_DECODER PCM_S16LE_ENCODER; do
     grep -q "^CONFIG_${REQUIRE}=yes$" ffbuild/config.mak || { echo "$ABI: required $REQUIRE missing"; exit 1; }
   done
   make -j"$JOBS" ffmpeg ffprobe > "$W/make-ffmpeg.log" 2>&1 || { tail -40 "$W/make-ffmpeg.log"; exit 1; }
