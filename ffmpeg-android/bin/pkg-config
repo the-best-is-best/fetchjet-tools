@@ -17,6 +17,12 @@ case "$pkg" in
       cflags) echo "-I$P/include";;
       ver) echo "3.6.8";;
     esac;;
+  *dav1d*)
+    case "$mode" in
+      libs) echo "-L$P/lib -ldav1d -lm";;
+      cflags) echo "-I$P/include";;
+      ver) echo "1.5.5";;
+    esac;;
   *opus*)
     case "$mode" in
       libs) echo "-L$P/lib -lopus -lm";;

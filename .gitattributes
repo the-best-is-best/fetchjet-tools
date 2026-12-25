@@ -3,3 +3,5 @@
 *.yml text eol=lf
 *.md text eol=lf
 *.txt text eol=lf
+ffmpeg-android/bin/pkg-config text eol=lf
+ffmpeg-android/sources.sha256 text eol=lf

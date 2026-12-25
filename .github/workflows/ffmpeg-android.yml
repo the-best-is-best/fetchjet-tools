@@ -13,6 +13,10 @@ on:
         default: "1"
         required: true
         type: string
+      local_windows:
+        description: Build via the dedicated ephemeral Windows runner using Ubuntu WSL
+        default: false
+        type: boolean
       publish:
         description: Upload the zip to the release ffmpeg-android-<version>-<build> (or publish this run later with "ffmpeg for Android - publish a build")
         default: false
@@ -23,20 +27,41 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.local_windows && fromJSON('["self-hosted","Windows","X64","ffmpeg-tools-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install the NDK
+        if: ${{ !inputs.local_windows }}
         run: |
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null
           echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
+      - name: Install dav1d build tools
+        if: ${{ !inputs.local_windows }}
+        run: sudo apt-get update && sudo apt-get install -y meson ninja-build nasm
+
       - name: Build
+        if: ${{ !inputs.local_windows }}
         run: |
           grep -q "FFMPEG=${{ inputs.version }} " ffmpeg-android/build.sh || { echo "build.sh does not build ${{ inputs.version }}"; exit 1; }
           bash ffmpeg-android/build.sh dist
+
+      - name: Build on local Windows runner (WSL native tools)
+        if: ${{ inputs.local_windows }}
+        shell: powershell
+        env:
+          FFMPEG_VERSION: ${{ inputs.version }}
+        run: |
+          if (-not (Select-String -Quiet -LiteralPath ffmpeg-android/build.sh -SimpleMatch "FFMPEG=$env:FFMPEG_VERSION ")) { throw "Version does not match recipe" }
+          $checkout = (wsl.exe -d Ubuntu -- wslpath -a ($env:GITHUB_WORKSPACE.Replace('\','/'))).Trim()
+          $linuxHome = (wsl.exe -d Ubuntu -- printenv HOME).Trim()
+          $ndk = "$linuxHome/fetchjet-build-tools/android-ndk-r28c"
+          $buildRoot = "$linuxHome/fetchjet-build-tools/run-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          wsl.exe -d Ubuntu -- env "ANDROID_NDK_ROOT=$ndk" "FFROOT=$buildRoot" bash "$checkout/ffmpeg-android/build.sh" "$checkout/dist"
+          if ($LASTEXITCODE -ne 0) { throw "Android FFmpeg build failed" }
+          if (-not (Test-Path -LiteralPath "dist/ffmpeg-android-$env:FFMPEG_VERSION.zip")) { throw "Missing build artifact" }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -63,7 +88,7 @@ jobs:
           tag="ffmpeg-android-${{ inputs.version }}-${{ inputs.build }}"
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --title "ffmpeg for Android ${{ inputs.version }} build ${{ inputs.build }}" --latest=false \
-              --notes "FFmpeg ${{ inputs.version }} (LGPL 3) with LAME, Opus and Mbed TLS, built for FetchJet's Android app. The app pins the sha256 of the zip."
+              --notes "FFmpeg ${{ inputs.version }} (LGPL 3) with LAME, Opus, dav1d and Mbed TLS, built for FetchJet's Android app. The app pins the sha256 of the zip."
           fi
           gh release upload "$tag" dist/ffmpeg-android-*.zip dist/ffmpeg-android-*.zip.sha256 dist/LICENSE.ffmpeg-android.txt
           echo "Put this in FetchJet tools-pins/ffmpeg-android.txt:"

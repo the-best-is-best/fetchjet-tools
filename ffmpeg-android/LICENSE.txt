@@ -6,6 +6,7 @@ and libswscale.so are its libraries, shared by both programs. Built with --enabl
 version 3 or later. The libraries contain:
 - LAME 3.100 (LGPL 2.0 or later), https://lame.sourceforge.io
 - Opus 1.5.2 (BSD 3-clause), https://opus-codec.org
+- dav1d 1.5.5 (BSD 2-clause), https://code.videolan.org/videolan/dav1d
 - Mbed TLS 3.6.8 (Apache 2.0), https://github.com/Mbed-TLS/mbedtls
 - zlib from the Android NDK (zlib licence)
 

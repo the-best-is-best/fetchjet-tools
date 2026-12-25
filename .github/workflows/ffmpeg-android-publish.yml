@@ -45,7 +45,7 @@ jobs:
           tag="ffmpeg-android-${{ inputs.version }}-${{ inputs.build }}"
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --title "ffmpeg for Android ${{ inputs.version }} build ${{ inputs.build }}" --latest=false \
-              --notes "FFmpeg ${{ inputs.version }} (LGPL 3) with LAME, Opus and Mbed TLS, built for FetchJet's Android app by run ${{ inputs.run_id }}. The app pins the sha256 of the zip."
+              --notes "FFmpeg ${{ inputs.version }} (LGPL 3) with LAME, Opus, dav1d and Mbed TLS, built for FetchJet's Android app by run ${{ inputs.run_id }}. The app pins the sha256 of the zip."
           fi
           gh release upload "$tag" dist/ffmpeg-android-*.zip dist/ffmpeg-android-*.zip.sha256 dist/LICENSE.ffmpeg-android.txt
           echo "tools-pins/ffmpeg-android.txt:"

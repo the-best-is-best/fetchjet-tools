@@ -17,6 +17,9 @@ through Mbed TLS, `hls`) so yt-dlp's "only the clip" download can read a part of
 ANDROID_NDK_ROOT=<ndk 28.2.13676358> ffmpeg-android/build.sh dist
 ```
 
+Clip start validation requires the rawvideo encoder, framehash muxer and a software AV1 decoder (dav1d). The build checks these for every ABI.
+The separate `check-clip-boundary.py` runs the packaged binary on an Android device against synthetic H.264 and AV1 fixtures.
+
 Every source archive is checked against `sources.sha256` before it is unpacked. The result is
 `dist/ffmpeg-android-<ffmpeg version>.zip` (one folder per ABI) and its `.sha256`.
 
