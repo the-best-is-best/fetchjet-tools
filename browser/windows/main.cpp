@@ -7,6 +7,10 @@
 
 #include "policy.h"
 #include "ascii.h"
+#include "tabs.h"
+#ifdef FJ_SURFACE_FIXTURE
+#include "surface_fixture.h"
+#endif
 
 #include <atomic>
 #include <cwchar>
@@ -65,20 +69,52 @@ bool parent_process(DWORD pid) {
     return match;
 }
 
-struct Surface {
+struct Surface : Tab {
     Channel &channel;
     HWND owner;
     HWND child = nullptr;
-    Navigation navigation;
+    Toolbar bar;
+    std::array<std::unique_ptr<Tab>, Toolbar::limit> saved;
+    int selected = 0;
+    bool creating = true;
+    int history = -1;
+    bool create_tab();
+
+    bool command(int action) {
+        if (!web || creating || action < 0) return true;
+        if (action < 3) {
+            history = action;
+            auto hr = action == 0 ? web->GoBack() : action == 1 ? web->GoForward() : web->Reload();
+            if (FAILED(hr)) history = -1;
+            return true;
+        }
+        int next = action-5;
+        if (action == 3 || action == 4) {
+            for (int i=0; i<Toolbar::limit; ++i)
+                if (i != selected && bool(saved[i]) == (action == 4)) { next = i; break; }
+            if (next < 0) return action == 3;
+        } else if (next == selected || !saved[next]) return true;
+        history = -1;
+        if (FAILED(controller->put_IsVisible(FALSE))) return false;
+        if (action == 4) shutdown();
+        else saved[selected] = std::make_unique<Tab>(std::move(static_cast<Tab &>(*this)));
+        selected = next;
+        previous = {};
+        if (!saved[next]) {
+            static_cast<Tab &>(*this) = Tab(channel.request.get());
+            creating = true;
+            return position() && create_tab();
+        }
+        static_cast<Tab &>(*this) = std::move(*saved[next]);
+        saved[next].reset();
+        return position() && SUCCEEDED(controller->put_IsVisible(TRUE));
+    }
     ComPtr<ICoreWebView2Environment> environment;
-    ComPtr<ICoreWebView2Controller> controller;
-    ComPtr<ICoreWebView2_22> web;
     Exit code = Exit::failure;
     bool done = false;
     RECT previous{};
 
-    explicit Surface(Channel &ch) : channel(ch), owner(reinterpret_cast<HWND>(ch.window)),
-        navigation(ch.request.get()) {}
+    explicit Surface(Channel &ch) : Tab(ch.request.get()), channel(ch), owner(reinterpret_cast<HWND>(ch.window)) {}
 
     bool visible() const {
         DWORD pid = 0;
@@ -104,6 +140,9 @@ struct Surface {
         if (EqualRect(&previous, &target)) return true;
         previous = target;
         if (!SetWindowPos(child, HWND_TOP, 0, top, bounds.right, bounds.bottom, SWP_NOACTIVATE)) return false;
+        bounds.top = MulDiv(Toolbar::height, dpi, 96);
+        if (bounds.bottom <= bounds.top) return false;
+        bar.layout(bounds.right, bounds.top, selected, saved, !creating);
         return !controller || (SUCCEEDED(controller->put_Bounds(bounds)) &&
                               SUCCEEDED(controller->NotifyParentWindowPositionChanged()));
     }
@@ -113,13 +152,13 @@ struct Surface {
 
     void run() {
         if (!parent_process(channel.pid) || !visible() || redirected()) return;
-        child = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                                0, 0, 1, 1, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+        child = bar.create(owner);
         if (!child || !position() || !start()) return;
         auto birth = GetTickCount64();
         while (visible()) {
             auto now = GetTickCount64();
             if (expired(now - birth, web.Get() != nullptr) || !position()) break;
+            if (!command(std::exchange(bar.pending, -1))) break;
             MSG msg{};
             for (int i = 0; i < 64 && !done && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE); ++i) {
                 if (msg.message == WM_QUIT) return;
@@ -131,11 +170,8 @@ struct Surface {
     }
     void close() {
         done = true;
-        navigation.revoke();
-        if (web) web->Stop();
-        if (controller) controller->Close();
-        web.Reset();
-        controller.Reset();
+        shutdown();
+        for (auto &tab : saved) if (tab) tab->shutdown();
         environment.Reset();
         if (child) DestroyWindow(child);
     }
@@ -143,6 +179,10 @@ struct Surface {
 
 std::unique_ptr<Surface> active;
 bool live() { return active && active->visible(); }
+
+bool foreground(ICoreWebView2 *sender) {
+    return live() && active->web && static_cast<ICoreWebView2 *>(active->web.Get()) == sender;
+}
 
 bool Surface::configure() {
     ComPtr<ICoreWebView2> core;
@@ -164,29 +204,43 @@ bool Surface::configure() {
 
     EventRegistrationToken token{};
     auto starting = Callback<ICoreWebView2NavigationStartingEventHandler>(
-        [](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *args) -> HRESULT {
+        [](ICoreWebView2 *sender, ICoreWebView2NavigationStartingEventArgs *args) -> HRESULT {
             UINT64 id = 0;
             BOOL user = FALSE, redirect = FALSE;
             auto target = ascii([&](auto p) { return args->get_Uri(p); });
+            if (!foreground(sender)) return args->put_Cancel(TRUE);
+            auto command = std::exchange(active->history, -1);
+            ComPtr<ICoreWebView2NavigationStartingEventArgs3> details;
+            COREWEBVIEW2_NAVIGATION_KIND kind{};
+            bool history = command >= 0 && SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&details))) &&
+                SUCCEEDED(details->get_NavigationKind(&kind)) &&
+                kind == (command == 2 ? COREWEBVIEW2_NAVIGATION_KIND_RELOAD : COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD);
             if (live() && SUCCEEDED(args->get_IsUserInitiated(&user)) &&
                 SUCCEEDED(args->get_IsRedirected(&redirect)) && SUCCEEDED(args->get_NavigationId(&id)) &&
-                active->navigation.start(target, id, user, redirect)) return S_OK;
+                active->navigation.start(target, id, user || history, redirect)) return S_OK;
             if (live()) active->finish();
             return args->put_Cancel(TRUE);
         });
     auto completed = Callback<ICoreWebView2NavigationCompletedEventHandler>(
-        [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT {
+        [](ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT {
             UINT64 id = 0;
-            if (!live()) return S_OK;
+            if (!foreground(sender)) return S_OK;
             if (FAILED(args->get_NavigationId(&id))) active->finish();
-            else active->navigation.completed(id);
+            else {
+                COREWEBVIEW2_WEB_ERROR_STATUS error{};
+                BOOL success = TRUE;
+                bool aborted = SUCCEEDED(args->get_IsSuccess(&success)) && !success &&
+                    SUCCEEDED(args->get_WebErrorStatus(&error)) &&
+                    error == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+                active->navigation.completed(id, aborted);
+            }
             return S_OK;
         });
     auto download = Callback<ICoreWebView2DownloadStartingEventHandler>(
-        [](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+        [](ICoreWebView2 *sender, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
             auto cancel = args->put_Cancel(TRUE);
-            auto hide = args->put_Handled(TRUE);
-            if (!live()) return cancel;
+            auto hide = SUCCEEDED(cancel) ? args->put_Handled(TRUE) : cancel;
+            if (!foreground(sender)) return cancel;
             ComPtr<ICoreWebView2DownloadOperation> operation;
             std::string url;
             if (SUCCEEDED(cancel) && SUCCEEDED(hide) && SUCCEEDED(args->get_DownloadOperation(&operation)) && operation)
@@ -199,11 +253,17 @@ bool Surface::configure() {
     if (FAILED(environment->CreateWebResourceResponse(nullptr, 403, L"Forbidden", L"", &denied)) || !denied)
         return false;
     auto resources = Callback<ICoreWebView2WebResourceRequestedEventHandler>(
-        [denied](ICoreWebView2 *, ICoreWebView2WebResourceRequestedEventArgs *args) -> HRESULT {
+        [denied](ICoreWebView2 *sender, ICoreWebView2WebResourceRequestedEventArgs *args) -> HRESULT {
             ComPtr<ICoreWebView2WebResourceRequest> request;
-            if (live() && SUCCEEDED(args->get_Request(&request)) && request &&
+            if (foreground(sender) && SUCCEEDED(args->get_Request(&request)) && request &&
                 active->navigation.get(ascii([&](auto p) { return request->get_Method(p); }),
-                                       ascii([&](auto p) { return request->get_Uri(p); }))) return S_OK;
+                                       ascii([&](auto p) { return request->get_Uri(p); }))) {
+#ifdef FJ_SURFACE_FIXTURE
+                return fixture_response(active->environment.Get(), args, active->selected);
+#else
+                return S_OK;
+#endif
+            }
             auto result = args->put_Response(denied.Get());
             if (FAILED(result) && live()) active->finish();
             return result;
@@ -255,9 +315,29 @@ bool Surface::start() {
         finish(Exit::no_runtime);
         return false;
     }
+#ifdef FJ_SURFACE_FIXTURE
+    wchar_t temp[MAX_PATH]{};
+    if (!GetTempPathW(MAX_PATH, temp)) return false;
+    auto folder = std::wstring(temp) + L"fj-surface-" + std::to_wstring(GetCurrentProcessId()) +
+                  L"-" + std::to_wstring(GetTickCount64());
+    if (!CreateDirectoryW(folder.c_str(), nullptr)) return false;
+#else
     auto folder = read([](auto p) { return SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, p); });
     if (folder.empty()) return false;
     folder += L"\\FetchJet\\BrowserTool-v1";
+#endif
+    auto created = Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+        [](HRESULT hr, ICoreWebView2Environment *result) -> HRESULT {
+            if (!live()) return S_OK;
+            active->environment = result;
+            if (FAILED(hr) || !result || !supported(ascii([&](auto p) { return result->get_BrowserVersionString(p); })) ||
+                !active->create_tab()) active->finish();
+            return S_OK;
+        });
+    return SUCCEEDED(CreateCoreWebView2EnvironmentWithOptions(nullptr, folder.c_str(), options.Get(), created.Get()));
+}
+
+bool Surface::create_tab() {
     auto view = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
         [](HRESULT hr, ICoreWebView2Controller *result) -> HRESULT {
             if (!live()) {
@@ -265,6 +345,7 @@ bool Surface::start() {
                 return S_OK;
             }
             active->controller = result;
+            active->creating = false;
             active->previous = {};
             auto text = active->channel.request.get();
             std::wstring url(text.begin(), text.end());
@@ -277,19 +358,11 @@ bool Surface::start() {
             std::atomic_ref(active->channel.ready).store(1);
             return S_OK;
         });
-    auto created = Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-        [view](HRESULT hr, ICoreWebView2Environment *result) -> HRESULT {
-            if (!live()) return S_OK;
-            active->environment = result;
-            ComPtr<ICoreWebView2Environment10> env;
-            ComPtr<ICoreWebView2ControllerOptions> profile;
-            if (FAILED(hr) || !result || !supported(ascii([&](auto p) { return result->get_BrowserVersionString(p); })) ||
-                FAILED(active->environment.As(&env)) || FAILED(env->CreateCoreWebView2ControllerOptions(&profile)) ||
-                !profile || FAILED(profile->put_IsInPrivateModeEnabled(TRUE)) ||
-                FAILED(env->CreateCoreWebView2ControllerWithOptions(active->child, profile.Get(), view.Get()))) active->finish();
-            return S_OK;
-        });
-    return SUCCEEDED(CreateCoreWebView2EnvironmentWithOptions(nullptr, folder.c_str(), options.Get(), created.Get()));
+    ComPtr<ICoreWebView2Environment10> env;
+    ComPtr<ICoreWebView2ControllerOptions> profile;
+    return SUCCEEDED(environment.As(&env)) && SUCCEEDED(env->CreateCoreWebView2ControllerOptions(&profile)) &&
+        profile && SUCCEEDED(profile->put_IsInPrivateModeEnabled(TRUE)) &&
+        SUCCEEDED(env->CreateCoreWebView2ControllerWithOptions(child, profile.Get(), view.Get()));
 }
 }
 

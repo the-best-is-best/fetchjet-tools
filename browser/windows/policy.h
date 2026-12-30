@@ -1,6 +1,7 @@
 #pragma once
 #include "contract.h"
 #include <charconv>
+#include <chrono>
 
 namespace fjbrowser {
 inline bool supported(std::string_view text) {
@@ -21,6 +22,8 @@ class Navigation {
     std::string site, initial, direct;
     std::uint64_t last = 0;
     bool enabled = true;
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point deadline = Clock::time_point::max();
 public:
     explicit Navigation(const std::string &url) : site(origin(url)), initial(url) {
         if (!site.empty() && initial[site.size()] != '/') initial.insert(site.size(), "/");
@@ -30,6 +33,7 @@ public:
     }
     bool start(const std::string &url, std::uint64_t id, bool gesture, bool redirect) {
         direct.clear();
+        deadline = Clock::time_point::max();
         bool first = !initial.empty() && initial == url;
         initial.clear();
         if (!id || !get("GET", url) || redirect || id <= last || (!first && !gesture)) return false;
@@ -37,13 +41,16 @@ public:
         if (candidate(site, url)) direct = url;
         return true;
     }
-    void completed(std::uint64_t id) {
-        if (last == id) direct.clear();
+    void completed(std::uint64_t id, bool aborted = false) {
+        if (last != id) return;
+        if (aborted && deadline == Clock::time_point::max())
+            deadline = Clock::now() + std::chrono::seconds(2);
+        else direct.clear();
     }
     void revoke() { enabled = false; direct.clear(); }
     bool attachment(const std::string &url) {
         auto exact = std::exchange(direct, {});
-        return enabled && !exact.empty() && exact == url;
+        return enabled && Clock::now() < deadline && !exact.empty() && exact == url;
     }
 };
 }

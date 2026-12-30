@@ -15,8 +15,8 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def inspect(image):
-    require(512 <= len(image) <= 8388608 and image[:2] == b"MZ", "size or DOS header")
+def inspect(image, max_bytes=8388608):
+    require(512 <= len(image) <= max_bytes and image[:2] == b"MZ", "size or DOS header")
     pos, = struct.unpack_from("<I", image, 60)
     require(64 <= pos <= len(image) - 264 and image[pos:pos + 4] == b"PE\0\0", "PE header")
     machine, = struct.unpack_from("<H", image, pos + 4)
@@ -46,8 +46,24 @@ def verify(image, signature, source):
                 ["openssl", "dgst", "-sha256", "-keyform", "DER", "-verify", str(key), "-signature", str(sig)],
                 input=image, capture_output=True, timeout=10, check=False)
             if result.returncode == 0:
-                return
+                return value
     raise ValueError("FetchJet release signature rejected")
+
+
+def installer_inventory(path, keys, publisher=None):
+    require(path.name in ("FetchJetBrowserSetup.exe", "FetchJetBrowserSetup.msi") and
+            not path.is_symlink(), "unexpected installer asset")
+    require(1 <= path.stat().st_size <= 33554432, "installer size")
+    data = path.read_bytes()
+    if path.suffix == ".exe":
+        inspect(data, max_bytes=33554432)
+    else:
+        require(data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")), "require MSI compound file")
+    sig = path.with_suffix(path.suffix + ".sig").read_text(encoding="ascii").strip()
+    require(88 <= len(sig) <= 104, "installer signature size")
+    signer = verify(data, sig, keys)
+    require(publisher is None or publisher == signer, "installer release key mismatch")
+    return dict(name=path.name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest(), signature=sig)
 
 
 def main():
@@ -55,6 +71,7 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("tag")
     parser.add_argument("exe", type=Path)
+    parser.add_argument("--installer", type=Path, help="final separately Authenticode-signed installer")
     args = parser.parse_args()
     require(re.fullmatch(r"browser-\d+\.\d+\.\d+-[1-9]\d*", args.tag, re.ASCII), "invalid tag")
     require(args.exe.name == "FetchJetBrowser.exe" and not args.exe.is_symlink(), "unexpected asset")
@@ -64,11 +81,15 @@ def main():
     signature = args.exe.with_suffix(".exe.sig").read_text(encoding="ascii").strip()
     require(88 <= len(signature) <= 104, "invalid signature size")
     source = args.app / "sharedLogic/src/commonMain/kotlin/com/michelle/raouf/fetch_jet/core/update"
-    verify(image, signature, (source / "UpdateSignature.kt").read_text(encoding="utf-8"))
+    keys = (source / "UpdateSignature.kt").read_text(encoding="utf-8")
+    publisher = verify(image, signature, keys)
     version = re.search(r'const val APP_VERSION = "([^"]+)"', (source / "AppVersion.kt").read_text(encoding="utf-8"))
     require(version, "missing app version")
-    print(json.dumps(dict(tag=args.tag, host=version[1], abi=1, bytes=len(image),
-                          sha256=hashlib.sha256(image).hexdigest(), signature=signature), indent=2))
+    candidate = dict(tag=args.tag, host=version[1], abi=1, publisherSpki=publisher, bytes=len(image),
+                     sha256=hashlib.sha256(image).hexdigest(), signature=signature)
+    if args.installer is not None:
+        candidate["installer"] = installer_inventory(args.installer, keys, publisher)
+    print(json.dumps(candidate, indent=2))
 
 
 if __name__ == "__main__":

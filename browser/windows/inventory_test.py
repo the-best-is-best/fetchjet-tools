@@ -1,8 +1,9 @@
 import base64
 import struct
 import sys
+import tempfile
 from pathlib import Path
-from inventory import inspect, verify
+from inventory import inspect, verify, installer_inventory
 
 
 def rejects(action, *values):
@@ -33,4 +34,15 @@ if len(sys.argv) == 2:
     source = Path(sys.argv[1]) / "sharedLogic/src/commonMain/kotlin/com/michelle/raouf/fetch_jet/core/update/UpdateSignature.kt"
     keys = source.read_text(encoding="utf-8")
     rejects(verify, blob, base64.b64encode(bytes(72)), keys)
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+        bad = folder / "wrong.msi"
+        bad.write_bytes(bytes(16))
+        rejects(installer_inventory, bad, keys)
+        installer = folder / "FetchJetBrowserSetup.msi"
+        installer.write_bytes(b"not an installer")
+        rejects(installer_inventory, installer, keys)
+        installer.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1") + bytes(64))
+        installer.with_suffix(".msi.sig").write_text(base64.b64encode(bytes(72)).decode("ascii"))
+        rejects(installer_inventory, installer, keys)
 print("PASS synthetic PE envelope checks and rejection of untrusted signatures")

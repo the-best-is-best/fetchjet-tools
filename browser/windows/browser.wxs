@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="FetchJet Browser" Manufacturer="Michelle Raouf" Language="1033"
+           Version="$(var.Version)" UpgradeCode="{13C31648-F583-421E-9E3A-D90DDDF483FA}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             InstallPrivileges="elevated" Platform="x64" />
+    <Condition Message="64-bit Windows 10 or later required.">Installed OR (VersionNT64 AND WindowsBuild &gt;= 10240)</Condition>
+    <MajorUpgrade DowngradeErrorMessage="A newer FetchJet Browser is already installed." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="ToolRoot" Name="FetchJetTools">
+          <Directory Id="BrowserFolder" Name="Browser-v1">
+            <Component Id="Browser" Guid="{F61F6DB8-3C47-4E33-A7EC-026C64140B3E}" Win64="yes">
+              <File Id="Executable" Name="FetchJetBrowser.exe" Source="$(var.Browser)" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="BrowserFeature" Title="FetchJet Browser" Level="1">
+      <ComponentRef Id="Browser" />
+    </Feature>
+  </Product>
+</Wix>

@@ -128,7 +128,12 @@ public:
             lease_.reset();
             return {Status::failed, request_id, 0};
         }
-        if (lease_->error_page || !lease_->new_document || !lease_->content_loaded) {
+        // WebView2 does not raise SourceChanged when a reload keeps the same
+        // URL, so a reload is proven by its bound start, non-error content
+        // load and successful completion instead of a new-document signal.
+        const bool new_document_evidence =
+            lease_->new_document || lease_->kind == Pending::reload;
+        if (lease_->error_page || !new_document_evidence || !lease_->content_loaded) {
             browser_.fail_pending(request_id, bound_id);
             lease_.reset();
             return {Status::rejected, request_id, 0};
