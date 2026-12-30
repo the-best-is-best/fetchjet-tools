@@ -5,6 +5,14 @@
 static browser::Session session;
 static int result = 1;
 
+// AppKit's run loop observes stop: after handling the next application event.
+static void stopBrowser() {
+    [NSApp stop:nil];
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+        location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0
+        context:nil subtype:0 data1:0 data2:0] atStart:YES];
+}
+
 @interface Browser : NSObject <NSWindowDelegate, WKNavigationDelegate, NSTabViewDelegate>
 @property(strong) NSWindow *window;
 @property(strong) NSTabView *tabs;
@@ -30,7 +38,7 @@ static int result = 1;
 - (void)offer {
     NSString *url = [self.offers objectForKey:self.current];
     if (url) result = session.offer(url.UTF8String);
-    [NSApp stop:nil];
+    stopBrowser();
 }
 
 - (void)add {
@@ -51,7 +59,7 @@ static int result = 1;
 
 - (void)remove {
     if (self.tabs.numberOfTabViewItems <= 1) {
-        [NSApp stop:nil];
+        stopBrowser();
         return;
     }
     self.current.navigationDelegate = nil;
@@ -62,7 +70,7 @@ static int result = 1;
 - (void)back { [self.current goBack]; }
 - (void)forward { [self.current goForward]; }
 - (void)reload { [self.current reload]; }
-- (void)windowWillClose:(NSNotification *)note { [NSApp stop:nil]; }
+- (void)windowWillClose:(NSNotification *)note { stopBrowser(); }
 
 - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
@@ -136,7 +144,7 @@ static int result = 1;
     [self.window makeKeyAndOrderFront:nil];
     [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *timer) {
         (void)timer;
-        if (!session.alive()) [NSApp stop:nil];
+        if (!session.alive()) stopBrowser();
     }];
     if (!session.ready()) return;
     [self add];
