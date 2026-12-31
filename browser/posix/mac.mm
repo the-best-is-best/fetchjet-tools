@@ -152,10 +152,17 @@ static void stopBrowser() {
     WKWebView *first = self.current;
     [self add];
     if (self.current == first || self.tabs.numberOfTabViewItems != 2) { result = 4; return; }
-    [self.tabs selectTabViewItemAtIndex:0];
+    NSRect frame = self.tabs.frame;
+    self.rail.hovered = YES;
+    [self layoutRail];
+    if (!NSEqualRects(frame, self.tabs.frame) || self.closeButtons[1].hidden) { result = 7; return; }
+    [self.selectButtons[0] performClick:nil];
     if (self.current != first) { result = 5; return; }
-    [self.tabs selectTabViewItemAtIndex:1];
-    [self remove];
+    [self.closeButtons[1] performClick:nil];
+    self.rail.hovered = NO;
+    [self.window makeFirstResponder:self.current];
+    [self layoutRail];
+    if (!self.closeButtons[0].hidden) { result = 8; return; }
     if (self.current != first || self.tabs.numberOfTabViewItems != 1) { result = 6; return; }
 #endif
     [NSApp run];

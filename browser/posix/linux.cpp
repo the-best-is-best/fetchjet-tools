@@ -140,10 +140,14 @@ int main() {
     auto first = current();
     gtk_button_clicked(GTK_BUTTON(plus));
     if (current() == first || gtk_notebook_get_n_pages(tabs) != 2) return 4;
-    gtk_notebook_set_current_page(tabs, 0);
+    setExpanded(true);
+    if (!gtk_widget_get_visible(control(first, "close"))) return 7;
+    gtk_button_clicked(GTK_BUTTON(control(first, "choose")));
     if (current() != first) return 5;
-    gtk_notebook_set_current_page(tabs, 1);
-    gtk_button_clicked(GTK_BUTTON(minus));
+    auto second = WEBKIT_WEB_VIEW(gtk_notebook_get_nth_page(tabs, 1));
+    gtk_button_clicked(GTK_BUTTON(control(second, "close")));
+    setExpanded(false);
+    if (gtk_widget_get_visible(control(first, "close"))) return 8;
     if (current() != first || gtk_notebook_get_n_pages(tabs) != 1) return 6;
 #endif
     gtk_main();
