@@ -1,0 +1,17 @@
+[package]
+name = "fetchjet-adapter-macos"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fetchjet-core = { path = "../crates/fetchjet-core" }
+fetchjet-adapter = { path = "../crates/fetchjet-adapter" }
+
+[features]
+fixture-harness = ["fetchjet-adapter/fixture-harness"]
+
+[[bin]]
+name = "fixture-harness"
+path = "src/bin/fixture_harness.rs"
+required-features = ["fixture-harness"]

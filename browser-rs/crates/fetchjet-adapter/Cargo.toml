@@ -1,0 +1,14 @@
+[package]
+name = "fetchjet-adapter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fetchjet-core = { path = "../fetchjet-core" }
+wry = "=0.58.2"
+tao = "=0.38.0"
+
+[features]
+# Test-only synthetic fixture harness. Never enabled by production targets.
+fixture-harness = ["fetchjet-core/fixture"]

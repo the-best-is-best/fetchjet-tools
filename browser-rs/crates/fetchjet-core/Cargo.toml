@@ -1,0 +1,11 @@
+[package]
+name = "fetchjet-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+
+[features]
+# Test-only synthetic fixture origin support; never enabled by production targets.
+fixture = []
